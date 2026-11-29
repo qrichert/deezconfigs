@@ -1,6 +1,7 @@
 mod utils;
 
-use utils::run::run;
+use utils::run::{run, run_in_dir};
+use utils::{conf, files, mock_bin, output_file_exists, read_output_file, remove_output_file};
 
 #[test]
 fn help() {
@@ -86,4 +87,80 @@ fn bad_argument() {
 
     assert_eq!(output.exit_code, 2);
     assert!(output.stderr.contains("'--bad-argument'"));
+}
+
+/// Commands that replicate the root into the home.
+const MIRRORING_COMMANDS: [&str; 6] = ["sync", "rsync", "link", "status", "diff", "clean"];
+const HOME_OR_PARENT: &str = "fatal: Root cannot be home or one of its parents:";
+
+#[test]
+fn mirroring_commands_refuse_home_or_parent_as_root() {
+    conf::init();
+    conf::create_file_in_home("file", Some("keep me"));
+    let home_parent = env!("CARGO_TARGET_TMPDIR");
+
+    for command in MIRRORING_COMMANDS {
+        // Implicit cwd fallback (no `.deez` or `$DEEZ_ROOT`), relative,
+        // the home itself, and a parent of it.
+        for args in [
+            vec![command],
+            vec![command, "."],
+            vec![command, conf::HOME],
+            vec![command, home_parent],
+        ] {
+            let output = run_in_dir(&args, conf::HOME);
+            dbg!(&args, &output.stdout, &output.stderr);
+
+            assert_eq!(output.exit_code, 1);
+            assert!(output.stderr.contains(HOME_OR_PARENT));
+            assert!(!output.stdout.contains("Proceed?"));
+        }
+    }
+
+    assert_eq!(files::read_in_home("file"), "keep me");
+}
+
+#[test]
+fn marked_home_is_still_refused() {
+    conf::init();
+    conf::create_file_in_home(".deez", None);
+
+    for command in MIRRORING_COMMANDS {
+        let output = run_in_dir(&[command], conf::HOME);
+        dbg!(command, &output.stdout, &output.stderr);
+
+        assert_eq!(output.exit_code, 1);
+        assert!(output.stderr.contains(HOME_OR_PARENT));
+    }
+}
+
+#[test]
+fn pull_refuses_home_or_parent_before_pulling() {
+    conf::init();
+    mock_bin("git", "bin_output_args_to_file");
+
+    for command in MIRRORING_COMMANDS {
+        remove_output_file("output_args");
+
+        let output = run_in_dir(&[command, "--pull"], conf::HOME);
+        dbg!(command, &output.stdout, &output.stderr);
+
+        assert_eq!(output.exit_code, 1);
+        assert!(output.stderr.contains(HOME_OR_PARENT));
+        assert!(!output_file_exists("output_args"));
+    }
+}
+
+#[test]
+fn diff_incoming_accepts_home_as_root() {
+    conf::init();
+    mock_bin("git", "bin_output_args_to_file");
+    remove_output_file("output_args");
+
+    let output = run_in_dir(&["diff", "--incoming"], conf::HOME);
+    dbg!(&output.stdout, &output.stderr);
+
+    assert_eq!(output.exit_code, 0);
+    assert!(!output.stderr.contains(HOME_OR_PARENT));
+    assert!(read_output_file("output_args").starts_with("diff"));
 }

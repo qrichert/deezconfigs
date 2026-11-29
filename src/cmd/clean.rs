@@ -7,7 +7,8 @@ use deezconfigs::{ui, walk};
 
 use super::common::{
     get_config_root_from_git, get_home_directory, get_hooks_for_command, is_git_remote_uri,
-    resolve_and_pull_config_root, resolve_config_root, run_hooks,
+    resolve_and_pull_config_root, resolve_config_root_ensuring_is_not_home_or_parent_of_home,
+    run_hooks,
 };
 
 /// Remove config files from home.
@@ -25,7 +26,7 @@ pub fn clean(
     } else if is_git_remote_uri(root) {
         get_config_root_from_git(root.expect("not empty, contains a `git:` prefix"), verbose)?
     } else {
-        resolve_config_root(root, true)?.into()
+        resolve_config_root_ensuring_is_not_home_or_parent_of_home(root, true)?.into()
     };
     let home = get_home_directory()?;
     let hooks = get_hooks_for_command(&root, &home, verbose)?;

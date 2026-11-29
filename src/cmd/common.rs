@@ -51,6 +51,35 @@ impl Drop for TempClone {
     }
 }
 
+/// Resolve config root, refusing the home and its parents.
+///
+/// Runs [`resolve_config_root()`] with additional checks that ensure
+/// the root is not the home or a parent of home.
+///
+/// This mainly prevents recursively analyzing the entire home for
+/// nothing on a machine without `$DEEZ_ROOT` properly set (like a
+/// server). But since syncing home into home doesn't make sense anyway,
+/// we've made it a proper invariant.
+///
+/// # Errors
+///
+/// Errors if the root cannot be resolved, is the home or one of its
+/// parents, or (with `do_check`) has no `.deez` file and the user
+/// declines it.
+pub fn resolve_config_root_ensuring_is_not_home_or_parent_of_home(
+    root: Option<&String>,
+    do_check: bool,
+) -> Result<PathBuf, i32> {
+    // `do_check` _after_ our own checks, so we don't risk showing its
+    // warning prompt for a root that would fail anyway (hence `false`).
+    let root = resolve_config_root(root, false)?;
+    ensure_root_is_not_home_or_parent_of_home(&root)?;
+    if do_check {
+        ensure_root_is_a_config_root(&root)?;
+    }
+    Ok(root)
+}
+
 /// Resolve config root for a given path.
 ///
 /// The root is either provided by the user, or we use a heuristic to
@@ -167,6 +196,40 @@ pub fn ensure_root_exists(root: &Path) -> Result<(), i32> {
             eprintln!("'{}' does not exist.", root.display());
         }
     }
+
+    Err(1)
+}
+
+/// Ensure `root` is not the home directory or one of its parents.
+///
+/// Files are replicated from the root into the home, so with the home
+/// as root, every file is its own destination: `status` and `diff` read
+/// the whole home twice, and `clean` deletes all of it. With a parent
+/// (e.g., `/`), the walk goes through the home and everything else
+/// under that parent.
+///
+/// Paths are canonicalized first, so `.`, `..` and symlinks can't hide
+/// the home. If either can't be canonicalized (e.g., the home doesn't
+/// exist yet), the check is skipped.
+fn ensure_root_is_not_home_or_parent_of_home(root: &Path) -> Result<(), i32> {
+    let home = get_home_directory()?;
+    let (Ok(root), Ok(home)) = (fs::canonicalize(root), fs::canonicalize(home)) else {
+        return Ok(());
+    };
+    if !home.starts_with(&root) {
+        return Ok(());
+    }
+
+    eprint!(
+        "\
+{fatal}: Root cannot be home or one of its parents: '{}'.
+Run '{bin}' inside a config root, pass one as argument, or set the
+'DEEZ_ROOT' environment variable.
+",
+        root.display(),
+        fatal = ui::Color::error("fatal"),
+        bin = env!("CARGO_BIN_NAME"),
+    );
 
     Err(1)
 }
@@ -344,8 +407,9 @@ installed on your machine.
     Ok(root)
 }
 
-/// Resolve a local config root, ask for confirmation if it has no
-/// `.deez` marker, then run `git pull`. Remote roots are rejected.
+/// Resolve a local config root, refuse it if it is the home or one of
+/// its parents, ask for confirmation if it has no `.deez` marker, then
+/// run `git pull`. Remote roots are rejected.
 pub fn resolve_and_pull_config_root(root: Option<&String>) -> Result<PathBuf, i32> {
     if is_git_remote_uri(root) {
         eprintln!(
@@ -354,7 +418,7 @@ pub fn resolve_and_pull_config_root(root: Option<&String>) -> Result<PathBuf, i3
         );
         return Err(2);
     }
-    let root = resolve_config_root(root, true)?;
+    let root = resolve_config_root_ensuring_is_not_home_or_parent_of_home(root, true)?;
     run_git_pull_in_root(&root)?;
     Ok(root)
 }

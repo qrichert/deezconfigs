@@ -7,8 +7,8 @@ use deezconfigs::pathspec::PathSpec;
 use deezconfigs::{ui, utils, walk};
 
 use super::common::{
-    get_home_directory, get_hooks_for_command, resolve_and_pull_config_root, resolve_config_root,
-    run_hooks,
+    get_home_directory, get_hooks_for_command, resolve_and_pull_config_root,
+    resolve_config_root_ensuring_is_not_home_or_parent_of_home, run_hooks,
 };
 
 /// Sync config from home back into root.
@@ -25,7 +25,7 @@ pub fn rsync(
     let root = if pull_before_command {
         resolve_and_pull_config_root(root)?
     } else {
-        resolve_config_root(root, true)?
+        resolve_config_root_ensuring_is_not_home_or_parent_of_home(root, true)?
     };
     let home = get_home_directory()?;
     let hooks = get_hooks_for_command(&root, &home, verbose)?;

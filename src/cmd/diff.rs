@@ -12,7 +12,8 @@ use deezconfigs::{ui, utils, walk};
 
 use super::common::{
     get_config_root_from_git, get_home_directory, get_hooks_for_command, is_git_remote_uri,
-    resolve_and_pull_config_root, resolve_config_root, run_git_fetch_in_root, run_hooks,
+    resolve_and_pull_config_root, resolve_config_root,
+    resolve_config_root_ensuring_is_not_home_or_parent_of_home, run_git_fetch_in_root, run_hooks,
     show_git_diff_against_upstream,
 };
 
@@ -68,7 +69,7 @@ pub fn diff(
     } else if is_git_remote_uri(root) {
         get_config_root_from_git(root.expect("not empty, contains a `git:` prefix"), verbose)?
     } else {
-        resolve_config_root(root, false)?.into()
+        resolve_config_root_ensuring_is_not_home_or_parent_of_home(root, false)?.into()
     };
     let root: &Path = root.as_ref();
     let home = get_home_directory()?;
