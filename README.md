@@ -463,13 +463,6 @@ repo. Use `sync` in one, and `link` in the other.
 If you need anything more advanced than that, `deezconfigs` is likely
 not the right tool for you.
 
-## Roadmap
-
-- [ ] Allow syncing a single file if root points to a file.
-- [ ] Increase test coverage (features are mostly covered, what's
-      missing are tests for the error cases).
-- [ ] Perf refactorings for bottlenecks (or for fun).
-
 ## Installation
 
 Install the `deez` command from [crates.io] with Cargo:
