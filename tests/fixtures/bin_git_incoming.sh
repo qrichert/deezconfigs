@@ -8,6 +8,10 @@ THIS_SCRIPTS_PARENT_DIR=$(dirname "$0")
 echo "$@" >> $THIS_SCRIPTS_PARENT_DIR/output_git_args.txt
 pwd -P >> "$THIS_SCRIPTS_PARENT_DIR/output_git_pwd.txt"
 
+while [ "$1" = "-c" ]; do
+    shift 2
+done
+
 case "$1" in
 fetch)
     exit 0

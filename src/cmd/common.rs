@@ -504,7 +504,8 @@ pub enum GitDiffFormat {
 ///
 /// Output is left entirely to Git: its own colors, its own pager, and
 /// its own error messages (e.g., if there is no upstream branch, or if
-/// the root is not a Git repository).
+/// the root is not a Git repository). Note that we customize Git's
+/// colors to match deez's palette, but though Git's own `-c` options.
 ///
 /// `pathspecs` are forwarded verbatim after the `--`, so Git does its
 /// own (native, richer) pathspec matching. An empty slice diffs
@@ -527,7 +528,26 @@ pub fn show_git_diff_against_upstream(
     };
 
     let mut command = process::Command::new("git");
-    command.current_dir(root).arg("diff");
+    command.current_dir(root);
+
+    if matches!(format, GitDiffFormat::Patch) && !*ui::color::NO_COLOR {
+        command.args([
+            "-c",
+            "color.diff.old=brightred",
+            "-c",
+            "color.diff.new=brightgreen",
+            "-c",
+            "color.diff.meta=brightmagenta bold",
+            "-c",
+            "color.diff.frag=brightcyan",
+            "-c",
+            "color.diff.oldMoved=brightmagenta bold",
+            "-c",
+            "color.diff.newMoved=brightcyan bold",
+        ]);
+    }
+
+    command.arg("diff");
 
     if matches!(format, GitDiffFormat::NameStatus) {
         command.arg("--name-status");
