@@ -1,5 +1,6 @@
 use std::env;
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process;
 
@@ -433,7 +434,7 @@ fn run_git_pull_in_root(root: &Path) -> Result<(), i32> {
         .arg("pull")
         .status();
 
-    propagate_git_status(status, "pull")
+    check_git_exit_status(status, "pull")
 }
 
 /// Resolve and fetch the local config root for an incoming comparison.
@@ -485,7 +486,7 @@ fn run_git_fetch_in_root(root: &Path) -> Result<(), i32> {
         .arg("fetch")
         .status();
 
-    propagate_git_status(status, "fetch")
+    check_git_exit_status(status, "fetch")
 }
 
 #[derive(Clone, Copy)]
@@ -502,10 +503,13 @@ pub enum GitDiffFormat {
 /// Both ranges use three dots, so they start at the merge base. This is
 /// what makes `--incoming` leave out your own local commits.
 ///
-/// Output is left entirely to Git: its own colors, its own pager, and
-/// its own error messages (e.g., if there is no upstream branch, or if
-/// the root is not a Git repository). Note that we customize Git's
+/// Patch output is left entirely to Git: its own colors, its own pager,
+/// and its own error messages (e.g., if there is no upstream branch, or
+/// if the root is not a Git repository). Note that we customize Git's
 /// colors to match deez's palette, but though Git's own `-c` options.
+///
+/// For name-status output, deez colors the status letters and prints
+/// the listing directly. Git still writes its own error messages.
 ///
 /// `pathspecs` are forwarded verbatim after the `--`, so Git does its
 /// own (native, richer) pathspec matching. An empty slice diffs
@@ -513,8 +517,8 @@ pub enum GitDiffFormat {
 ///
 /// # Errors
 ///
-/// Errors if Git cannot be run, or with Git's own exit code if the diff
-/// itself fails.
+/// Errors if Git cannot be run or the name-status listing cannot be
+/// written. If the diff itself fails, returns Git's own exit code.
 pub fn show_git_diff_against_upstream(
     root: &Path,
     reversed: bool,
@@ -570,7 +574,64 @@ pub fn show_git_diff_against_upstream(
         command.arg(pathspec);
     }
 
-    propagate_git_status(command.status(), "diff")
+    match format {
+        GitDiffFormat::Patch => check_git_exit_status(command.status(), "diff"),
+        GitDiffFormat::NameStatus => run_git_diff_with_colored_status_letters(command),
+    }
+}
+
+fn run_git_diff_with_colored_status_letters(mut command: process::Command) -> Result<(), i32> {
+    let output = match command
+        .stdin(process::Stdio::inherit())
+        .stderr(process::Stdio::inherit())
+        .output()
+    {
+        Ok(output) => output,
+        Err(err) => return check_git_exit_status(Err(err), "diff"),
+    };
+
+    let listing = if *ui::color::NO_COLOR {
+        output.stdout
+    } else {
+        color_git_status_letters(&output.stdout)
+    };
+    let mut stdout = io::stdout().lock();
+    if let Err(err) = stdout.write_all(&listing).and_then(|()| stdout.flush()) {
+        eprintln!(
+            "{fatal}: Could not write Git status output: {err}",
+            fatal = ui::Color::error("fatal")
+        );
+        return Err(1);
+    }
+
+    check_git_exit_status(Ok(output.status), "diff")
+}
+
+fn color_git_status_letters(listing: &[u8]) -> Vec<u8> {
+    let mut colored_listing = Vec::with_capacity(listing.len());
+    for line in listing.split_inclusive(|&byte| byte == b'\n') {
+        // The status letter must be followed by optional digits and a tab.
+        if let [letter, rest @ ..] = line
+            && rest.iter().find(|byte| !byte.is_ascii_digit()) == Some(&b'\t')
+        {
+            let colored_letter = match letter {
+                b'A' => Some(ui::Color::added("A")),
+                b'C' => Some(ui::Color::added("C")),
+                b'M' => Some(ui::Color::modified("M")),
+                b'R' => Some(ui::Color::modified("R")),
+                b'T' => Some(ui::Color::modified("T")),
+                b'D' => Some(ui::Color::removed("D")),
+                _ => None,
+            };
+            if let Some(colored_letter) = colored_letter {
+                colored_listing.extend_from_slice(colored_letter.as_bytes());
+                colored_listing.extend_from_slice(rest);
+                continue;
+            }
+        }
+        colored_listing.extend_from_slice(line);
+    }
+    colored_listing
 }
 
 /// Turn the result of a `git` invocation into a `deez` exit code.
@@ -578,7 +639,7 @@ pub fn show_git_diff_against_upstream(
 /// Git's exit code is propagated as-is, because Git will have explained
 /// itself already. The one case Git cannot report is not being there at
 /// all.
-fn propagate_git_status(
+fn check_git_exit_status(
     status: Result<process::ExitStatus, std::io::Error>,
     command: &str,
 ) -> Result<(), i32> {
@@ -694,6 +755,39 @@ pub fn run_hooks(hooks: impl Fn() -> Result<usize, String>) -> Result<usize, i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_name_status_colors_only_the_letter() {
+        let listing = b"\
+A\tadded\xff.txt\n\
+C75\tsource.txt\tcopy.txt\n\
+M\tmodified.txt\n\
+R100\told.txt\t\"new\\tname.txt\"\n\
+T\ttype.txt\n\
+D\tdeleted.txt";
+        let expected = [
+            ui::Color::added("A").as_bytes(),
+            b"\tadded\xff.txt\n",
+            ui::Color::added("C").as_bytes(),
+            b"75\tsource.txt\tcopy.txt\n",
+            ui::Color::modified("M").as_bytes(),
+            b"\tmodified.txt\n",
+            ui::Color::modified("R").as_bytes(),
+            b"100\told.txt\t\"new\\tname.txt\"\n",
+            ui::Color::modified("T").as_bytes(),
+            b"\ttype.txt\n",
+            ui::Color::removed("D").as_bytes(),
+            b"\tdeleted.txt",
+        ]
+        .concat();
+        assert_eq!(color_git_status_letters(listing), expected);
+    }
+
+    #[test]
+    fn git_name_status_preserves_unrecognized_or_malformed_lines() {
+        let listing = b"U\tunmerged.txt\nX50\tunknown.txt\n\tinvalid.txt\n\nM\nA50x\tinvalid.txt\nR100 no tab";
+        assert_eq!(color_git_status_letters(listing), listing);
+    }
 
     #[test]
     fn test_is_git_remote_uri() {

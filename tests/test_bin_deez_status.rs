@@ -386,21 +386,33 @@ fn status_incoming_runs_git_in_resolved_root_with_raw_pathspecs() {
 fn status_incoming_alias_respects_color_setting() {
     conf::init();
 
-    remove_output_file("output_git_args");
     mock_bin("git", "bin_git_incoming");
 
-    let output = run_with_env(
-        &["st", "--incoming", &conf::root()],
-        conf::root(),
-        &[("NO_COLOR", None)],
-    );
+    let colored_status = "\
+\x1b[0;92mA\x1b[0m\tadded.txt\n\
+\x1b[0;93mM\x1b[0m\t.gitconfig\n\
+\x1b[0;91mD\x1b[0m\tdeleted.txt\n\
+\x1b[0;93mR\x1b[0m100\told.txt\t\"new\\tname.txt\"\n";
 
-    assert_eq!(output.exit_code, 0, "{}", output.stderr);
-    assert_eq!(output.stdout, INCOMING_STATUS);
-    assert_eq!(
-        read_output_file("output_git_args"),
-        "fetch\ndiff --name-status HEAD...@{u} --\n"
-    );
+    for (no_color, expected_status, color_arg) in [
+        (None, colored_status, ""),
+        (Some(""), colored_status, ""),
+        (Some("1"), INCOMING_STATUS, " --no-color"),
+    ] {
+        remove_output_file("output_git_args");
+        let output = run_with_env(
+            &["st", "--incoming", &conf::root()],
+            conf::root(),
+            &[("NO_COLOR", no_color)],
+        );
+
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert_eq!(output.stdout, expected_status);
+        assert_eq!(
+            read_output_file("output_git_args"),
+            format!("fetch\ndiff --name-status{color_arg} HEAD...@{{u}} --\n")
+        );
+    }
 }
 
 #[test]
