@@ -11,8 +11,8 @@ use std::path::Path;
 
 use utils::conf;
 use utils::files;
-use utils::run::{run, run_in_dir, run_with_input};
-use utils::{mock_bin, output_file_exists, read_output_file, remove_output_file};
+use utils::run::{run, run_in_dir, run_with_env, run_with_input};
+use utils::{empty_bin_dir, mock_bin, output_file_exists, read_output_file, remove_output_file};
 
 // Warning: These tests MUST be run sequentially. Running them in
 // parallel threads may cause conflicts with environment variables,
@@ -315,6 +315,265 @@ fn status_with_invalid_pathspec_errors() {
     assert_eq!(output.exit_code, 2);
     assert!(output.stderr.contains("Invalid pathspec"));
     assert!(config.is_file());
+}
+
+const INCOMING_STATUS: &str =
+    "A\tadded.txt\nM\t.gitconfig\nD\tdeleted.txt\nR100\told.txt\t\"new\\tname.txt\"\n";
+
+#[test]
+fn status_incoming_prints_git_output_between_status_hooks() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    conf::create_file_in_configs(".gitconfig", Some("config"));
+    conf::create_file_in_configs(".ignore", Some("added.txt"));
+    conf::create_file_in_home(".gitconfig", Some("home"));
+    conf::create_file_in_home("deleted.txt", Some("keep in home"));
+    conf::create_executable_file_in_configs("pre-status.sh", None);
+    conf::create_executable_file_in_configs("post-status.sh", None);
+    conf::create_executable_file_in_configs("pre-diff.sh", None);
+    conf::create_executable_file_in_configs("post-diff.sh", None);
+
+    let output = run(&["--verbose", "status", "--incoming", &conf::root()]);
+
+    assert_eq!(output.exit_code, 0, "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        format!("hook: pre-status.sh\n{INCOMING_STATUS}hook: post-status.sh\nRan 2 hooks.\n")
+    );
+    assert_eq!(files::read_in_home(".gitconfig"), "home");
+    assert_eq!(files::read_in_home("deleted.txt"), "keep in home");
+    assert!(!files::file_exists_in_home("added.txt"));
+}
+
+#[test]
+fn status_incoming_runs_git_in_resolved_root_with_raw_pathspecs() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    remove_output_file("output_git_pwd");
+    mock_bin("git", "bin_git_incoming");
+
+    let marker = conf::create_file_in_configs("subroot/.deez", None);
+    let root = marker.parent().unwrap().canonicalize().unwrap();
+    let cwd = conf::create_dir_in_configs("subroot/nested");
+
+    let output = run_in_dir(
+        &[
+            "status",
+            "-i",
+            "--",
+            ":(literal,top)subroot/[draft",
+            ":!subroot/excluded",
+        ],
+        cwd,
+    );
+
+    assert_eq!(output.exit_code, 0, "{}", output.stderr);
+    assert_eq!(
+        read_output_file("output_git_args"),
+        "fetch\ndiff --name-status --no-color HEAD...@{u} -- :(literal,top)subroot/[draft :!subroot/excluded\n"
+    );
+    assert_eq!(
+        read_output_file("output_git_pwd"),
+        format!("{root}\n{root}\n", root = root.display())
+    );
+}
+
+#[test]
+fn status_incoming_alias_respects_color_setting() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    let output = run_with_env(
+        &["st", "--incoming", &conf::root()],
+        conf::root(),
+        &[("NO_COLOR", None)],
+    );
+
+    assert_eq!(output.exit_code, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, INCOMING_STATUS);
+    assert_eq!(
+        read_output_file("output_git_args"),
+        "fetch\ndiff --name-status HEAD...@{u} --\n"
+    );
+}
+
+#[test]
+fn status_incoming_is_empty_when_git_reports_no_changes() {
+    conf::init();
+
+    remove_output_file("output_args");
+    mock_bin("git", "bin_output_args_to_file");
+
+    conf::create_file_in_configs("local-only.txt", Some("config"));
+    conf::create_file_in_home("local-only.txt", Some("home"));
+
+    let output = run(&["st", "-i", &conf::root()]);
+
+    assert_eq!(output.exit_code, 0, "{}", output.stderr);
+    assert_eq!(output.stdout, "");
+    assert_eq!(
+        read_output_file("output_args").trim(),
+        "diff --name-status --no-color HEAD...@{u} --"
+    );
+}
+
+#[test]
+fn status_incoming_propagates_fetch_failure_without_running_hooks() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_fetch_fails");
+
+    conf::create_executable_file_in_configs("pre-status.sh", None);
+    conf::create_executable_file_in_configs("post-status.sh", None);
+
+    let output = run(&["--verbose", "status", "-i", &conf::root()]);
+
+    assert_eq!(output.exit_code, 128);
+    assert_eq!(
+        output.stderr,
+        "fatal: unable to access 'https://example.com/': Could not resolve host\n"
+    );
+    assert_eq!(output.stdout, "");
+    assert_eq!(read_output_file("output_git_args"), "fetch\n");
+}
+
+#[test]
+fn status_incoming_propagates_diff_failure_without_running_post_hook() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_diff_fails");
+
+    conf::create_executable_file_in_configs("pre-status.sh", None);
+    conf::create_executable_file_in_configs("post-status.sh", None);
+
+    let output = run(&["--verbose", "status", "-i", &conf::root()]);
+
+    assert_eq!(output.exit_code, 128);
+    assert_eq!(
+        output.stderr,
+        "fatal: no upstream configured for branch 'main'\n"
+    );
+    assert_eq!(output.stdout, "hook: pre-status.sh\n");
+    assert_eq!(
+        read_output_file("output_git_args"),
+        "fetch\ndiff --name-status --no-color HEAD...@{u} --\n"
+    );
+}
+
+#[test]
+fn status_incoming_rejects_pull() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    let output = run(&["status", "-i", "--pull", &conf::root()]);
+
+    assert_eq!(output.exit_code, 2);
+    assert_eq!(
+        output.stderr,
+        "\
+fatal: '--incoming' cannot be combined with '--pull'.
+`--pull` merges the incoming changes, leaving nothing to show.
+"
+    );
+    assert!(!output_file_exists("output_git_args"));
+}
+
+#[test]
+fn status_incoming_rejects_modified_before_git_or_hooks() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    conf::create_executable_file_in_configs("pre-status.sh", None);
+    conf::create_executable_file_in_configs("post-status.sh", None);
+
+    let root = conf::root();
+    for (first, second) in [
+        ("--incoming", "--modified"),
+        ("--modified", "--incoming"),
+        ("-i", "-m"),
+        ("-m", "-i"),
+    ] {
+        let output = run(&["--verbose", "status", first, second, &root]);
+
+        assert_eq!(output.exit_code, 2);
+        assert_eq!(
+            output.stderr,
+            "fatal: '--incoming' cannot be combined with '--modified'.\n"
+        );
+        assert_eq!(output.stdout, "");
+        assert!(!output_file_exists("output_git_args"));
+    }
+}
+
+#[test]
+fn status_incoming_repetition_restores_modified_status() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    conf::create_file_in_configs("same.txt", Some("same"));
+    conf::create_file_in_home("same.txt", Some("same"));
+    conf::create_file_in_configs("missing.txt", None);
+
+    let output = run(&["status", "-i", "--modified", "--incoming", &conf::root()]);
+
+    assert_eq!(output.exit_code, 0, "{}", output.stderr);
+    assert_eq!(
+        output.stdout,
+        "Files\n  !  missing.txt\n1 in sync, 0 modified, 1 missing.\n"
+    );
+    assert!(!output_file_exists("output_git_args"));
+}
+
+#[test]
+fn status_incoming_rejects_remote_root() {
+    conf::init();
+
+    remove_output_file("output_git_args");
+    mock_bin("git", "bin_git_incoming");
+
+    let output = run(&["status", "-i", "https://github.com/qrichert/configs"]);
+
+    assert_eq!(output.exit_code, 2);
+    assert_eq!(
+        output.stderr,
+        "fatal: '--incoming' only works with local config roots.\n"
+    );
+    assert!(!output_file_exists("output_git_args"));
+}
+
+#[test]
+fn status_incoming_without_git_installed() {
+    conf::init();
+
+    let output = run_with_env(
+        &["status", "-i", &conf::root()],
+        conf::root(),
+        &[("PATH", Some(empty_bin_dir()))],
+    );
+
+    assert_eq!(output.exit_code, 1);
+    assert_eq!(
+        output.stderr,
+        "\
+fatal: Could not run 'git fetch'.
+Did not find the 'git' executable. Please ensure Git is properly
+installed on your machine.
+"
+    );
 }
 
 #[test]

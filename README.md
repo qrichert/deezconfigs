@@ -28,6 +28,7 @@ Commands:
 
   status [<root>|<git>]  List files and their status
     -m, --modified
+    -i, --incoming
   diff [<root>|<git>]    Show what has changed
     -r, --reversed
     -i, --incoming
@@ -169,6 +170,18 @@ M  Modified
 !  Missing
 ```
 
+You can use the `--modified` flag to exclude files in sync from the
+report. This is a great way to see what needs attention at a glance.
+
+In addition, `--incoming` shows what your Git remote has that you don't.
+It is roughly equivalent to running `git fetch` inside the config root,
+followed by `git diff --name-status HEAD...<upstream>`:
+
+```console
+# See which files `git pull` would affect.
+$ deez status -i
+```
+
 ### Diff
 
 Diffing prints the line-diff between your config root and your home.
@@ -256,10 +269,11 @@ Syntax: `?` matches any single character. `*` matches zero or more
 characters. `**` matches zero or more directories. `{a,b}` matches
 pattern `a` or pattern `b`. `[ab]` matches character `a` or character
 `b`. `[!ab]` matches any character except for `a` and `b`. To escape a
-metacharacter, prefix it with a `\`, or put it a in a character class
-like this: `[*]` (only the latter will work on Windows).
+metacharacter, prefix it with a `\`, or put it in a character class like
+this: `[*]` (only the latter will work on Windows).
 
-With `diff --incoming`, pathspecs are handed straight to Git.
+With `status --incoming` and `diff --incoming`, pathspecs are handed
+straight to Git.
 
 ### Run
 
@@ -358,10 +372,11 @@ This flag only works with local roots; remote roots are always freshly
 cloned.
 
 And if you only want to _see_ what a pull would bring in, without
-pulling anything, use `diff --incoming` (`diff` only):
+pulling anything, use `status --incoming` or `diff --incoming`:
 
 ```console
-# Fetch, then show the incoming patch.
+# Fetch, then show the incoming changes.
+$ deez status --incoming
 $ deez diff --incoming
 ```
 

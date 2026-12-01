@@ -38,9 +38,16 @@ fn main() {
             cli::Command::Sync => cmd::sync(root, verbose, args.pull_before_command, &pathspec()),
             cli::Command::RSync => cmd::rsync(root, verbose, args.pull_before_command, &pathspec()),
             cli::Command::Link => cmd::link(root, verbose, args.pull_before_command, &pathspec()),
-            cli::Command::Status => cmd::status(root, verbose, args.pull_before_command, args.modified_status, &pathspec()),
+            cli::Command::Status => {
+                if args.incoming {
+                    // `status -i` forwards raw pathspecs to Git, no parsing needed.
+                    cmd::status_incoming(root, verbose, args.pull_before_command, args.modified_status, &args.pathspecs)
+                } else {
+                    cmd::status(root, verbose, args.pull_before_command, args.modified_status, &pathspec())
+                }
+            }
             cli::Command::Diff => {
-                if args.incoming_diff {
+                if args.incoming {
                     // `diff -i` forwards raw pathspecs to Git, no parsing needed.
                     cmd::diff_incoming(root, verbose, args.pull_before_command, args.reversed_diff, &args.pathspecs)
                 } else {
@@ -94,6 +101,7 @@ Commands:
 
   status [<root>|<git>]  List files and their status
     -m, --modified
+    -i, --incoming
   diff [<root>|<git>]    Show what has changed
     -r, --reversed
     -i, --incoming
@@ -225,6 +233,16 @@ Status:
       {modified}  Modified
       {missing}  Missing
 
+  You can use the `--modified` flag to exclude files in sync from the
+  report. This is a great way to see what needs attention at a glance.
+
+  In addition, `--incoming` shows what your Git remote has that you don't.
+  It is roughly equivalent to running `git fetch` inside the config root,
+  followed by `git diff --name-status HEAD...<upstream>`:
+
+      {attenuate}# See which files `git pull` would affect.{rt}
+      {highlight}${rt} {bin} status -i
+
 Diff:
   Diffing prints the line-diff between your config root and your home.
   This shows you exactly what has changed and where. There is no merge
@@ -297,10 +315,11 @@ Filtering:
   characters. `**` matches zero or more directories. `{{a,b}}` matches
   pattern `a` or pattern `b`. `[ab]` matches character `a` or character
   `b`. `[!ab]` matches any character except for `a` and `b`. To escape a
-  metacharacter, prefix it with a `\\`, or put it a in a character class
+  metacharacter, prefix it with a `\\`, or put it in a character class
   like this: `[*]`{windows_glob_escape}.
 
-  With `diff --incoming`, pathspecs are handed straight to Git.
+  With `status --incoming` and `diff --incoming`, pathspecs are handed
+  straight to Git.
 
 Run:
   Sometimes, you just want to run a single command in the config root,
@@ -383,9 +402,10 @@ Git:
   cloned.
 
   And if you only want to {i}see{rt} what a pull would bring in, without
-  pulling anything, use `diff --incoming` (`diff` only):
+  pulling anything, use `status --incoming` or `diff --incoming`:
 
-      {attenuate}# Fetch, then show the incoming patch.{rt}
+      {attenuate}# Fetch, then show the incoming changes.{rt}
+      {highlight}${rt} {bin} status --incoming
       {highlight}${rt} {bin} diff --incoming
 
   Like `--pull`, this only works with local roots.

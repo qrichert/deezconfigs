@@ -16,7 +16,7 @@ pub struct Args {
     pub command: Option<Command>,
     pub pull_before_command: bool,
     pub reversed_diff: bool,
-    pub incoming_diff: bool,
+    pub incoming: bool,
     pub modified_status: bool,
     #[allow(clippy::struct_field_names)]
     pub run_args: Vec<String>,
@@ -53,7 +53,7 @@ impl Args {
                     args.reversed_diff = true;
                 }
                 "-r" | "--reversed" if is_diff => args.reversed_diff = !args.reversed_diff,
-                "-i" | "--incoming" if is_diff => args.incoming_diff = !args.incoming_diff,
+                "-i" | "--incoming" if is_diff || is_status => args.incoming = !args.incoming,
                 "-m" | "--modified" if is_status => args.modified_status = true,
                 "clean" | "c" if !some_command => args.command = Some(Command::Clean),
                 "run" | "r" if !some_command => {
@@ -214,6 +214,31 @@ mod tests {
     }
 
     #[test]
+    fn status_incoming_accepts_both_spellings_and_root_positions() {
+        for options in [["status", "-i", "root"], ["st", "root", "--incoming"]] {
+            let args = Args::build_from_args(options.iter()).unwrap();
+            assert_eq!(args.command, Some(Command::Status));
+            assert!(args.incoming);
+            assert_eq!(args.root.as_deref(), Some("root"));
+        }
+    }
+
+    #[test]
+    fn status_incoming_repetition_cancels() {
+        let args = Args::build_from_args(["status", "-i", "--incoming"].iter()).unwrap();
+        assert!(!args.incoming);
+        assert!(args.root.is_none());
+    }
+
+    #[test]
+    fn status_parser_sets_incoming_and_modified_flags() {
+        let args = Args::build_from_args(["status", "--incoming", "--modified"].iter()).unwrap();
+        assert!(args.incoming);
+        assert!(args.modified_status);
+        assert!(args.root.is_none());
+    }
+
+    #[test]
     fn status_modified_accepts_both_spellings_and_root_positions() {
         for options in [["status", "-m", "root"], ["st", "root", "--modified"]] {
             let args = Args::build_from_args(options.iter()).unwrap();
@@ -327,7 +352,7 @@ mod tests {
     fn command_rdiff_incoming() {
         let args = Args::build_from_args(["rdiff", "-i"].iter()).unwrap();
         assert!(args.command.is_some_and(|c| c == Command::Diff));
-        assert!(args.incoming_diff);
+        assert!(args.incoming);
         assert!(args.reversed_diff);
     }
 
@@ -335,35 +360,36 @@ mod tests {
     fn command_diff_incoming() {
         let args = Args::build_from_args(["diff", "--incoming"].iter()).unwrap();
         assert!(args.command.is_some_and(|c| c == Command::Diff));
-        assert!(args.incoming_diff);
+        assert!(args.incoming);
     }
 
     #[test]
     fn command_diff_incoming_shortcut() {
         let args = Args::build_from_args(["diff", "-i"].iter()).unwrap();
         assert!(args.command.is_some_and(|c| c == Command::Diff));
-        assert!(args.incoming_diff);
+        assert!(args.incoming);
     }
 
     #[test]
-    fn command_incoming_without_diff_is_noop() {
-        let args = Args::build_from_args(["status", "--incoming"].iter()).unwrap();
-        assert!(args.command.is_some_and(|c| c == Command::Status));
-        assert!(!args.incoming_diff);
+    fn command_incoming_does_not_apply_to_sync() {
+        let args = Args::build_from_args(["sync", "--incoming"].iter()).unwrap();
+        assert_eq!(args.command, Some(Command::Sync));
+        assert!(!args.incoming);
+        assert_eq!(args.root.as_deref(), Some("--incoming"));
     }
 
     #[test]
     fn command_diff_incoming_multiple_cancel_each_other() {
         let args = Args::build_from_args(["diff", "--incoming", "--incoming"].iter()).unwrap();
         assert!(args.command.is_some_and(|c| c == Command::Diff));
-        assert!(!args.incoming_diff);
+        assert!(!args.incoming);
     }
 
     #[test]
     fn command_diff_incoming_and_reversed() {
         let args = Args::build_from_args(["diff", "-i", "-r"].iter()).unwrap();
         assert!(args.command.is_some_and(|c| c == Command::Diff));
-        assert!(args.incoming_diff);
+        assert!(args.incoming);
         assert!(args.reversed_diff);
     }
 

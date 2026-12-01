@@ -11,9 +11,9 @@ use deezconfigs::pathspec::PathSpec;
 use deezconfigs::{ui, utils, walk};
 
 use super::common::{
-    get_config_root_from_git, get_home_directory, get_hooks_for_command, is_git_remote_uri,
-    resolve_and_pull_config_root, resolve_config_root,
-    resolve_config_root_ensuring_is_not_home_or_parent_of_home, run_git_fetch_in_root, run_hooks,
+    GitDiffFormat, get_config_root_from_git, get_home_directory, get_hooks_for_command,
+    is_git_remote_uri, resolve_and_fetch_incoming_config_root, resolve_and_pull_config_root,
+    resolve_config_root_ensuring_is_not_home_or_parent_of_home, run_hooks,
     show_git_diff_against_upstream,
 };
 
@@ -198,31 +198,7 @@ pub fn diff_incoming(
     reversed: bool,
     pathspecs: &[String],
 ) -> Result<(), i32> {
-    if is_git_remote_uri(root) {
-        eprintln!(
-            "{fatal}: '--incoming' only works with local config roots.",
-            fatal = ui::Color::error("fatal")
-        );
-        return Err(2);
-    }
-    if pull_before_command {
-        eprint!(
-            "\
-{fatal}: '--incoming' cannot be combined with '--pull'.
-`--pull` merges the incoming changes, leaving nothing to show.
-",
-            fatal = ui::Color::error("fatal")
-        );
-        return Err(2);
-    }
-
-    // Fetching only writes to `.git`, never to the home, so there is
-    // nothing for the `.deez` check to protect against here.
-    let root = resolve_config_root(root, false)?;
-
-    // Fetch before the hooks, like `--pull` does. A failure to reach
-    // the remote should not run anything.
-    run_git_fetch_in_root(&root)?;
+    let root = resolve_and_fetch_incoming_config_root(root, pull_before_command)?;
 
     // Only needed to build the hooks' environment.
     let home = get_home_directory()?;
@@ -232,7 +208,7 @@ pub fn diff_incoming(
 
     nb_hooks_ran += run_hooks(|| hooks.pre_diff())?;
 
-    show_git_diff_against_upstream(&root, reversed, pathspecs)?;
+    show_git_diff_against_upstream(&root, reversed, GitDiffFormat::Patch, pathspecs)?;
 
     // Contrary to `diff()`, hooks run _after_ printing here. Git pages
     // its own output, and waits for the pager to exit before returning,

@@ -19,6 +19,16 @@ fn help() {
     assert!(output.stdout.contains("-r, --reversed"));
     assert!(output.stdout.contains("-i, --incoming"));
     assert!(output.stdout.contains("-m, --modified"));
+    let (_, status_and_following) = output.stdout.split_once("  status [<root>|<git>]").unwrap();
+    let (status_help, _) = status_and_following
+        .split_once("\n  diff [<root>|<git>]")
+        .unwrap();
+    assert!(status_help.contains("-i, --incoming"));
+    assert!(
+        output
+            .stdout
+            .contains("# See which files `git pull` would affect.\n      $ deez status -i\n")
+    );
     assert!(output.stdout.contains("[-- <pathspec>...]"));
     assert!(output.stdout.contains("Filtering:"));
     // Pin the direction of `diff`, not just the flag's existence. Both

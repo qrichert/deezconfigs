@@ -7,9 +7,10 @@ use deezconfigs::pathspec::PathSpec;
 use deezconfigs::{ui, utils, walk};
 
 use super::common::{
-    get_config_root_from_git, get_home_directory, get_hooks_for_command, is_git_remote_uri,
-    resolve_and_pull_config_root, resolve_config_root_ensuring_is_not_home_or_parent_of_home,
-    run_hooks,
+    GitDiffFormat, get_config_root_from_git, get_home_directory, get_hooks_for_command,
+    is_git_remote_uri, resolve_and_fetch_incoming_config_root, resolve_and_pull_config_root,
+    resolve_config_root_ensuring_is_not_home_or_parent_of_home, run_hooks,
+    show_git_diff_against_upstream,
 };
 
 #[derive(Debug, Eq, PartialEq)]
@@ -145,6 +146,39 @@ pub fn status(
     } else {
         Ok(())
     }
+}
+
+/// Fetch and show the paths changed upstream since the merge base.
+pub fn status_incoming(
+    root: Option<&String>,
+    verbose: bool,
+    pull_before_command: bool,
+    modified_only: bool,
+    pathspecs: &[String],
+) -> Result<(), i32> {
+    if modified_only {
+        eprintln!(
+            "{fatal}: '--incoming' cannot be combined with '--modified'.",
+            fatal = ui::Color::error("fatal")
+        );
+        return Err(2);
+    }
+
+    let root = resolve_and_fetch_incoming_config_root(root, pull_before_command)?;
+
+    // Only needed to build the hooks' environment.
+    let home = get_home_directory()?;
+    let hooks = get_hooks_for_command(&root, &home, verbose)?;
+
+    let mut nb_hooks_ran = run_hooks(|| hooks.pre_status())?;
+
+    show_git_diff_against_upstream(&root, false, GitDiffFormat::NameStatus, pathspecs)?;
+
+    nb_hooks_ran += run_hooks(|| hooks.post_status())?;
+
+    ui::print_hooks_summary(nb_hooks_ran);
+
+    Ok(())
 }
 
 fn print_file_statuses(statuses: &[Status], modified_only: bool) {

@@ -13,5 +13,5 @@ pub use diff::{diff, diff_incoming};
 pub use link::link;
 pub use rsync::rsync;
 pub use run::run;
-pub use status::status;
+pub use status::{status, status_incoming};
 pub use sync::sync;

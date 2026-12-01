@@ -436,6 +436,40 @@ fn run_git_pull_in_root(root: &Path) -> Result<(), i32> {
     propagate_git_status(status, "pull")
 }
 
+/// Resolve and fetch the local config root for an incoming comparison.
+pub fn resolve_and_fetch_incoming_config_root(
+    root: Option<&String>,
+    pull_before_command: bool,
+) -> Result<PathBuf, i32> {
+    if is_git_remote_uri(root) {
+        eprintln!(
+            "{fatal}: '--incoming' only works with local config roots.",
+            fatal = ui::Color::error("fatal")
+        );
+        return Err(2);
+    }
+    if pull_before_command {
+        eprint!(
+            "\
+{fatal}: '--incoming' cannot be combined with '--pull'.
+`--pull` merges the incoming changes, leaving nothing to show.
+",
+            fatal = ui::Color::error("fatal")
+        );
+        return Err(2);
+    }
+
+    // Fetching only writes to `.git`, never to the home, so there is
+    // nothing for the `.deez` check to protect against here.
+    let root = resolve_config_root(root, false)?;
+
+    // Fetch before the hooks, like `--pull` does. A failure to reach
+    // the remote should not run anything.
+    run_git_fetch_in_root(&root)?;
+
+    Ok(root)
+}
+
 /// Run `git fetch` inside an already-resolved config root.
 ///
 /// Nothing is passed to Git, and nothing is captured from it. Progress
@@ -445,13 +479,19 @@ fn run_git_pull_in_root(root: &Path) -> Result<(), i32> {
 ///
 /// Errors if Git cannot be run, or with Git's own exit code if the
 /// fetch itself fails (e.g., no network, no such remote).
-pub fn run_git_fetch_in_root(root: &Path) -> Result<(), i32> {
+fn run_git_fetch_in_root(root: &Path) -> Result<(), i32> {
     let status = process::Command::new("git")
         .current_dir(root)
         .arg("fetch")
         .status();
 
     propagate_git_status(status, "fetch")
+}
+
+#[derive(Clone, Copy)]
+pub enum GitDiffFormat {
+    Patch,
+    NameStatus,
 }
 
 /// Show the changes between `HEAD` and its upstream branch.
@@ -477,6 +517,7 @@ pub fn run_git_fetch_in_root(root: &Path) -> Result<(), i32> {
 pub fn show_git_diff_against_upstream(
     root: &Path,
     reversed: bool,
+    format: GitDiffFormat,
     pathspecs: &[String],
 ) -> Result<(), i32> {
     let range = if reversed {
@@ -487,6 +528,10 @@ pub fn show_git_diff_against_upstream(
 
     let mut command = process::Command::new("git");
     command.current_dir(root).arg("diff");
+
+    if matches!(format, GitDiffFormat::NameStatus) {
+        command.arg("--name-status");
+    }
 
     // Git does not support `NO_COLOR`, it only knows about `color.ui`
     // and friends. But `deez` does support it, everywhere else. So we
