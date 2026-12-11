@@ -101,6 +101,8 @@ $ export DEEZ_ROOT=/home/deez/root
 $ deez status
 ```
 
+Tip: `cd $DEEZ_ROOT` is then very handy.
+
 ### Home
 
 This is the directory where config files are copied or symlinked to. On
@@ -112,6 +114,13 @@ can override the environment variable to achieve what you want.
 
 ```console
 $ HOME=/home/other deez sync
+```
+
+It doesn't need to be a real home directory either, you can sync from
+and to any directory:
+
+```console
+$ HOME=$(pwd)/skills deez sync gh:qrichert/configs[.agents/skills]
 ```
 
 ### Sync

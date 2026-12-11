@@ -179,6 +179,8 @@ The Config Root:
       {highlight}${rt} export DEEZ_ROOT=/home/deez/root
       {highlight}${rt} {bin} status
 
+  Tip: `cd $DEEZ_ROOT` is then very handy.
+
 Home:
   This is the directory where config files are copied or symlinked to.
   On Unix, this is read from the `HOME` environment variable, and on
@@ -188,6 +190,11 @@ Home:
   you can override the environment variable to achieve what you want.
 
       {highlight}${rt} HOME=/home/other {bin} sync
+
+  It doesn't need to be a real home directory either, you can sync from
+  and to any directory:
+
+      {highlight}${rt} HOME=$(pwd)/skills {bin} sync gh:qrichert/configs[.agents/skills]
 
 Sync:
   Syncing in {package} replicates the file structure from the config
