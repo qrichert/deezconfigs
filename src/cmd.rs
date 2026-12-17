@@ -1,3 +1,4 @@
+pub mod add;
 pub mod clean;
 pub mod cli;
 pub mod common;
@@ -8,6 +9,7 @@ pub mod run;
 pub mod status;
 pub mod sync;
 
+pub use add::add;
 pub use clean::clean;
 pub use diff::{diff, diff_incoming};
 pub use link::link;

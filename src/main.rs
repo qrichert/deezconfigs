@@ -54,6 +54,7 @@ fn main() {
                     cmd::diff(root, verbose, args.pull_before_command, args.reversed_diff, &pathspec())
                 }
             }
+            cli::Command::Add => cmd::add(args.add_file.as_deref().expect("add requires a file"), verbose, args.pull_before_command),
             cli::Command::Clean => cmd::clean(root, verbose, args.pull_before_command, &pathspec()),
             cli::Command::Run => cmd::run(&args.run_args, verbose),
             cli::Command::Nuts => {
@@ -96,7 +97,7 @@ Usage: {bin} [<options>] <command> [<args>] [-- <pathspec>...]
 
 Commands:
   sync [<root>|<git>]    Update home from configs
-  rsync [<root>]         Update configs from home
+  rsync [<root>]         Update existing configs from home
   link [<root>]          Symlink configs to home
 
   status [<root>|<git>]  List files and their status
@@ -105,6 +106,7 @@ Commands:
   diff [<root>|<git>]    Show what has changed
     -r, --reversed
     -i, --incoming
+  add <file>             Add a file from home to configs
   clean [<root>|<git>]   Remove all configs from home
 
   run                    Run command inside the root
@@ -210,8 +212,8 @@ Sync:
       {highlight}${rt} {bin} sync https://github.com/qrichert/configs
 
 rSync:
-  Reverse-syncing reverses the direction of syncing: it updates your
-  config files in the root with the current content from home.
+  Reverse-syncing updates files already in the config root with their
+  current content from home. Use `add` for the first copy.
 
       {attenuate}# 1. Sync your config file to your home.{rt}
       {highlight}${rt} {bin} sync
@@ -292,6 +294,25 @@ Diff:
 
   Tip: `rdiff` (`rdf` for short) is an alias for `diff -r`.
 
+Add:
+  `add` copies one regular file from home into the config root, preserving
+  its path relative to home and its permissions. It creates missing parent
+  directories, leaves the original in place and never stages files in Git.
+
+      {highlight}${rt} cd ~
+      {highlight}${rt} export DEEZ_ROOT=~/configs
+      {highlight}${rt} {bin} add .config/fish/config.fish
+
+      {attenuate}# After editing the file in home, update the copy in the root.{rt}
+      {highlight}${rt} {bin} rsync -- .config/fish/config.fish
+
+  Give an absolute path or one relative to your working directory. Use
+  `--` before a filename starting with `-`. The path is literal. To select
+  the root, run inside it or set `DEEZ_ROOT`. `add` takes no root argument.
+
+  `add` refuses to overwrite an existing file, follow symlinks, or copy
+  files from inside the selected root. The root's ignore rules apply.
+
 Clean:
   Cleaning is removing all the files and symlinks from the home.
 
@@ -353,8 +374,8 @@ Shortcuts:
 
       sync   {u}s{rt}     status  {u}st{rt}
       rsync  {u}rs{rt}    diff    {u}df{rt}
-      link   {u}l{rt}     clean   {u}c{rt}
-      run    {u}r{rt}
+      link   {u}l{rt}     add     {u}a{rt}
+      run    {u}r{rt}     clean   {u}c{rt}
 
 Ignore some files:
   By default, {package} ignores all the hook files (at the root), the

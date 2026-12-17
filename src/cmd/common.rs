@@ -154,7 +154,7 @@ fn get_default_config_root() -> Result<PathBuf, i32> {
         eprint!(
             "\
 {fatal}: Could not determine current working directory.
-Please provide a root directory as argument.
+Change to an existing directory or pass a root if the command accepts one.
 ",
             fatal = ui::Color::error("fatal")
         );
@@ -224,8 +224,8 @@ fn ensure_root_is_not_home_or_parent_of_home(root: &Path) -> Result<(), i32> {
     eprint!(
         "\
 {fatal}: Root cannot be home or one of its parents: '{}'.
-Run '{bin}' inside a config root, pass one as argument, or set the
-'DEEZ_ROOT' environment variable.
+Run '{bin}' inside a config root, set the 'DEEZ_ROOT' environment variable,
+or pass a root if the command accepts one.
 ",
         root.display(),
         fatal = ui::Color::error("fatal"),

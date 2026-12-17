@@ -5,6 +5,7 @@ pub enum Command {
     Link,
     Status,
     Diff,
+    Add,
     Clean,
     Run,
     Nuts,
@@ -18,6 +19,7 @@ pub struct Args {
     pub reversed_diff: bool,
     pub incoming: bool,
     pub modified_status: bool,
+    pub add_file: Option<String>,
     #[allow(clippy::struct_field_names)]
     pub run_args: Vec<String>,
     pub root: Option<String>,
@@ -39,8 +41,9 @@ impl Args {
             let some_command = args.command.is_some();
             let some_root = args.root.is_some();
 
-            let is_diff = args.command == Some(Command::Diff);
             let is_status = args.command == Some(Command::Status);
+            let is_diff = args.command == Some(Command::Diff);
+            let is_add = args.command == Some(Command::Add);
 
             match arg.as_ref() {
                 "sync" | "s" if !some_command => args.command = Some(Command::Sync),
@@ -55,6 +58,7 @@ impl Args {
                 "-r" | "--reversed" if is_diff => args.reversed_diff = !args.reversed_diff,
                 "-i" | "--incoming" if is_diff || is_status => args.incoming = !args.incoming,
                 "-m" | "--modified" if is_status => args.modified_status = true,
+                "add" | "a" if !some_command => args.command = Some(Command::Add),
                 "clean" | "c" if !some_command => args.command = Some(Command::Clean),
                 "run" | "r" if !some_command => {
                     args.command = Some(Command::Run);
@@ -67,6 +71,18 @@ impl Args {
                 "-V" | "--version" => args.version = true,
                 "-v" | "--verbose" => args.verbose = true,
                 "-p" | "--pull" => args.pull_before_command = true,
+                "--" if is_add => {
+                    // For add, `--` quotes a literal filename such as `-v`.
+                    for file in cli_args.by_ref() {
+                        args.set_add_file(file.as_ref())?;
+                    }
+                }
+                file if is_add => {
+                    if file.starts_with('-') {
+                        return Err(format!("Unknown option: '{file}'"));
+                    }
+                    args.set_add_file(file)?;
+                }
                 "--" if some_command => {
                     // Everything after `--` is a pathspec (git-style).
                     // Root is positional and must come _before_ `--`.
@@ -80,7 +96,22 @@ impl Args {
             }
         }
 
+        if args.command == Some(Command::Add)
+            && args.add_file.is_none()
+            && !(args.short_help || args.long_help || args.version)
+        {
+            return Err("'add' requires a file".to_string());
+        }
+
         Ok(args)
+    }
+
+    fn set_add_file(&mut self, file: &str) -> Result<(), String> {
+        if file.is_empty() || self.add_file.is_some() {
+            return Err("'add' expects exactly one file".to_string());
+        }
+        self.add_file = Some(file.to_string());
+        Ok(())
     }
 }
 
@@ -391,6 +422,42 @@ mod tests {
         assert!(args.command.is_some_and(|c| c == Command::Diff));
         assert!(args.incoming);
         assert!(args.reversed_diff);
+    }
+
+    #[test]
+    fn add_takes_a_literal_file_instead_of_a_root() {
+        for command in ["add", "a"] {
+            let args = Args::build_from_args(["-v", command, "file[1]", "--pull"].iter()).unwrap();
+            assert_eq!(args.command, Some(Command::Add));
+            assert_eq!(args.add_file.as_deref(), Some("file[1]"));
+            assert!(args.root.is_none());
+            assert_eq!(args.pathspecs, Vec::<String>::new());
+            assert!(args.verbose && args.pull_before_command);
+        }
+    }
+
+    #[test]
+    fn add_after_double_dash_treats_options_as_filenames() {
+        let args = Args::build_from_args(["add", "--", "-v"].iter()).unwrap();
+        assert_eq!(args.add_file.as_deref(), Some("-v"));
+        assert!(!args.verbose);
+        assert_eq!(args.pathspecs, Vec::<String>::new());
+    }
+
+    #[test]
+    fn add_requires_one_file_unless_showing_help_or_version() {
+        for args in [
+            &["add"][..],
+            &["add", ""],
+            &["add", "--unknown"],
+            &["add", "one", "two"],
+            &["add", "one", "--", "two"],
+        ] {
+            assert!(Args::build_from_args(args.iter()).is_err(), "{args:?}");
+        }
+        for flag in ["-h", "--help", "--version"] {
+            Args::build_from_args(["add", flag].iter()).unwrap();
+        }
     }
 
     #[test]

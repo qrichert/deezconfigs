@@ -20,10 +20,14 @@ fn help() {
     assert!(output.stdout.contains("-i, --incoming"));
     assert!(output.stdout.contains("-m, --modified"));
     let (_, status_and_following) = output.stdout.split_once("  status [<root>|<git>]").unwrap();
-    let (status_help, _) = status_and_following
+    let (status_help, diff_and_following) = status_and_following
         .split_once("\n  diff [<root>|<git>]")
         .unwrap();
     assert!(status_help.contains("-i, --incoming"));
+    let (before_clean, _) = diff_and_following
+        .split_once("\n  clean [<root>|<git>]")
+        .unwrap();
+    assert!(before_clean.contains("\n  add <file>"));
     assert!(
         output
             .stdout
@@ -50,6 +54,11 @@ fn help() {
             .stdout
             .contains("`rdiff` (`rdf` for short) is an alias for `diff -r`.")
     );
+    let (_, after_diff) = output.stdout.split_once("\nDiff:\n").unwrap();
+    let (before_clean, _) = after_diff.split_once("\nClean:\n").unwrap();
+    assert!(before_clean.contains("\nAdd:\n"));
+    assert!(before_clean.contains("$ deez add .config/fish/config.fish"));
+    assert!(before_clean.contains("$ deez rsync -- .config/fish/config.fish"));
     assert!(output.stdout.contains(
         "\
   Available hooks:

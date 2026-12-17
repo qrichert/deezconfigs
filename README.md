@@ -23,7 +23,7 @@ Usage: deez [<options>] <command> [<args>] [-- <pathspec>...]
 
 Commands:
   sync [<root>|<git>]    Update home from configs
-  rsync [<root>]         Update configs from home
+  rsync [<root>]         Update existing configs from home
   link [<root>]          Symlink configs to home
 
   status [<root>|<git>]  List files and their status
@@ -32,6 +32,7 @@ Commands:
   diff [<root>|<git>]    Show what has changed
     -r, --reversed
     -i, --incoming
+  add <file>             Add a file from home to configs
   clean [<root>|<git>]   Remove all configs from home
 
   run                    Run command inside the root
@@ -141,8 +142,8 @@ $ deez sync https://github.com/qrichert/configs
 
 ### rSync
 
-Reverse-syncing reverses the direction of syncing: it updates your
-config files in the root with the current content from home.
+Reverse-syncing updates files already in the config root with their
+current content from home. Use `add` for the first copy.
 
 ```console
 # 1. Sync your config file to your home.
@@ -242,6 +243,29 @@ $ deez diff -i -r
 
 Tip: `rdiff` (`rdf` for short) is an alias for `diff -r`.
 
+### Add
+
+`add` copies one regular file from home into the config root, preserving
+its path relative to home and its permissions. It creates missing parent
+directories, leaves the original in place and never stages files in Git.
+
+```console
+$ cd ~
+$ export DEEZ_ROOT=~/configs
+$ deez add .config/fish/config.fish
+
+# After editing the file in home, update the copy in the root.
+$ deez rsync -- .config/fish/config.fish
+```
+
+Give an absolute path or one relative to your working directory. Use
+`--` before a filename starting with `-`. The path is literal. To select
+the root, run inside it or set `DEEZ_ROOT`. `add` takes no root
+argument.
+
+`add` refuses to overwrite an existing file, follow symlinks, or copy
+files from inside the selected root. The root's ignore rules apply.
+
 ### Clean
 
 Cleaning is removing all the files and symlinks from the home.
@@ -316,8 +340,8 @@ Each command has a shortcut:
 ```
 sync   s     status  st
 rsync  rs    diff    df
-link   l     clean   c
-run    r
+link   l     add     a
+run    r     clean   c
 ```
 
 ### Ignore some files
